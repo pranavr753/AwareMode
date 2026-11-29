@@ -53,7 +53,7 @@ function defaultSettings() {
     },
     targetDifficulty: 7, hardTasksTarget: 2, maxTasks: 6, easyMax: 4, tolerance: 1, overloadStep: 20, lookback: 3,
     winThreshold: 60, planReminderHour: 18, showPrinciple: true, showFactorsOnToday: true, showJournalOnToday: true, showRulesOnToday: true,
-    labels: { what: 'What exactly', howMuch: 'How much', when: 'When', where: 'Where' },
+    labels: { what: 'What exactly', howMuch: 'How much', when: 'From', to: 'To', where: 'Where' },
     placeholders: { what: 'Specific task, e.g. Read "Deep Work"', unit: 'pages', detail: 'Detail, e.g. chapter 3, take notes', where: 'Desk, library…' },
     graceDaysPerWeek: 1, restDays: [0], restSkipsRules: true,
     complianceTarget: 65, regressionDrop: 15,
@@ -124,6 +124,7 @@ function migrate(s) {
   if (s.settings.appName === 'Attack Mode') s.settings.appName = 'Aware Mode'; // renamed in v1.0.6
   for (const k of ['labels', 'placeholders', 'timer', 'remind', 'animeGifs']) s.settings[k] = Object.assign({}, d[k], s.settings[k] || {});
   if (s.settings.animeGifs.stats === 'assets/anime/focus.gif') s.settings.animeGifs.stats = 'assets/anime/stats.gif'; // old default
+  if (s.settings.labels.when === 'When') s.settings.labels.when = 'From'; // tasks now have From and To
   const tabs = s.settings.tabs || [];
   s.settings.tabs = tabs.filter(t => TABS.some(x => x.id === t.id));
   TABS.filter(t => !s.settings.tabs.some(x => x.id === t.id)).forEach(t => {
@@ -203,7 +204,8 @@ function dayStatus(k) { const d = S.days[k]; if (d && d.status) return d.status;
 const isPast = k => /^\d{4}-\d\d-\d\d$/.test(k || '') && k < todayKey();
 function pastLocked(k) { if (!isPast(k)) return false; toast('Past days are read-only'); render(); return true; }
 function findTask(k, id) { const d = S.days[k]; return d && d.tasks.find(t => t.id === id); }
-function newTask(o = {}) { return Object.assign({ id: uid(), what: '', qty: null, unit: '', detail: '', when: '', where: '', pd: null, ad: null, done: false, grade: 'full', notes: '' }, o); }
+const timeSpan = t => t.to ? (t.when ? `${t.when}–${t.to}` : `until ${t.to}`) : t.when || '';
+function newTask(o = {}) { return Object.assign({ id: uid(), what: '', qty: null, unit: '', detail: '', when: '', to: '', where: '', pd: null, ad: null, done: false, grade: 'full', notes: '' }, o); }
 function kindOf(t) {
   if (!t.pd) return '';
   const tg = S.settings.targetDifficulty;
@@ -669,7 +671,7 @@ function taskRow(k, t, i, mode) {
   const amount = t.qty != null ? `${t.qty}${t.unit ? ' ' + t.unit : ''}` : '';
   const sub = t.movedTo ? 'Moved to ' + niceDate(t.movedTo, { weekday: 'short', day: 'numeric', month: 'short' })
     : t.carriedTo ? 'Rest moved to ' + niceDate(t.carriedTo, { weekday: 'short', day: 'numeric', month: 'short' })
-    : [t.when, amount, t.detail, t.where].filter(Boolean).join(' · ') || 'Tap to set amount, time and place';
+    : [timeSpan(t), amount, t.detail, t.where].filter(Boolean).join(' · ') || 'Tap to set amount, time and place';
   const dd = t.pd ? (today && t.ad ? `${t.pd}>${t.ad}` : `${t.pd}/10`) : '';
   return `<div class="task ${t.done ? 'done' : isHalf(t) ? 'half' : ''} ${t.movedTo ? 'moved' : ''} ${open ? 'open' : ''}">
     <div class="trow" data-act="toggleTask" data-id="${t.id}" role="button" tabindex="0" aria-expanded="${open}">
@@ -707,14 +709,16 @@ function taskEditor(k, t, mode) {
       <label class="f w"><span>${esc(L.what)}</span>${inp(p + 'what', t.what, `class="what" placeholder="${esc(P.what)}"`)}</label>
       <label class="f"><span>${esc(L.howMuch)}</span>${inp(p + 'qty', t.qty, 'type="number" step="any" inputmode="decimal" placeholder="0"')}</label>
       <label class="f"><span>Unit</span>${inp(p + 'unit', t.unit, `placeholder="${esc(P.unit)}"`)}</label>
-      <label class="f t"><span>Detail</span>${inp(p + 'detail', t.detail, `placeholder="${esc(P.detail)}"`)}</label>
-      <label class="f t"><span>${esc(L.when)}</span>${inp(p + 'when', t.when, 'type="time"')}</label>
-      <label class="f t"><span>${esc(L.where)}</span>${inp(p + 'where', t.where, `placeholder="${esc(P.where)}"`)}</label>
+      <label class="f"><span>Detail</span>${inp(p + 'detail', t.detail, `placeholder="${esc(P.detail)}"`)}</label>
+      <label class="f"><span>${esc(L.when)}</span>${inp(p + 'when', t.when, 'type="time"')}</label>
+      <label class="f"><span>${esc(L.to)}</span>${inp(p + 'to', t.to, 'type="time"')}</label>
+      <label class="f"><span>${esc(L.where)}</span>${inp(p + 'where', t.where, `placeholder="${esc(P.where)}"`)}</label>
     </div>` : `<label class="f"><span>${esc(L.what)}</span>${inp(p + 'what', t.what, `class="what" placeholder="${esc(P.what)}"`)}</label>
     <div class="fields">
       <label class="f"><span>${esc(L.howMuch)}</span><div class="qty">${inp(p + 'qty', t.qty, 'type="number" step="any" inputmode="decimal" placeholder="0" aria-label="Amount"')}${inp(p + 'unit', t.unit, `placeholder="${esc(P.unit)}" aria-label="Unit"`)}</div></label>
       <label class="f"><span>Detail</span>${inp(p + 'detail', t.detail, `placeholder="${esc(P.detail)}"`)}</label>
       <label class="f"><span>${esc(L.when)}</span>${inp(p + 'when', t.when, 'type="time"')}</label>
+      <label class="f"><span>${esc(L.to)}</span>${inp(p + 'to', t.to, 'type="time"')}</label>
       <label class="f"><span>${esc(L.where)}</span>${inp(p + 'where', t.where, `placeholder="${esc(P.where)}"`)}</label>
     </div>`}
     <div class="diff">
@@ -866,8 +870,8 @@ function journalForm(k) {
 function sheetForPrint(k) {
   const ts = activeTasks(k), L = S.settings.labels;
   return `<div class="print-only sheet"><h1>Attack Today/Tomorrow</h1><div>${esc(niceDate(k, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}</div>
-   <table><tr><th></th><th>${esc(L.what)}</th><th>${esc(L.howMuch)}</th><th>${esc(L.when)}</th><th>${esc(L.where)}</th><th>PD</th><th>AD</th></tr>
-   ${(ts.length ? ts : Array.from({ length: 6 }, () => ({}))).map(t => `<tr><td><span class="box"></span></td><td>${esc(t.what || '')}</td><td>${t.qty != null ? esc(t.qty + ' ' + (t.unit || '')) : ''} ${esc(t.detail || '')}</td><td>${esc(t.when || '')}</td><td>${esc(t.where || '')}</td><td>${t.pd ? t.pd : '&nbsp;&nbsp;'}/10</td><td>${t.ad ? t.ad : '&nbsp;&nbsp;'}/10</td></tr>`).join('')}
+   <table><tr><th></th><th>${esc(L.what)}</th><th>${esc(L.howMuch)}</th><th>${esc(L.when)}</th><th>${esc(L.to)}</th><th>${esc(L.where)}</th><th>PD</th><th>AD</th></tr>
+   ${(ts.length ? ts : Array.from({ length: 6 }, () => ({}))).map(t => `<tr><td><span class="box"></span></td><td>${esc(t.what || '')}</td><td>${t.qty != null ? esc(t.qty + ' ' + (t.unit || '')) : ''} ${esc(t.detail || '')}</td><td>${esc(t.when || '')}</td><td>${esc(t.to || '')}</td><td>${esc(t.where || '')}</td><td>${t.pd ? t.pd : '&nbsp;&nbsp;'}/10</td><td>${t.ad ? t.ad : '&nbsp;&nbsp;'}/10</td></tr>`).join('')}
    </table><p style="text-align:right;font-size:14pt;margin-top:20pt">NEXT DAY ATTACK GOAL: ${S.settings.targetDifficulty}/10</p></div>`;
 }
 
@@ -1234,7 +1238,7 @@ V.focus = () => {
       <p class="small muted">Ask a chatbot: <span class="kbd" id="aiprompt">What are the real-life implications of ${esc(subj)}, and how can I apply it?</span></p>
       <div class="row"><button class="btn sm" data-act="copyAi">Copy question</button><button class="btn sm" data-act="reframe">Another prompt</button></div></div>`;
   }
-  if (next) h += `<button class="linkrow" data-act="focusTask" data-k="${k}" data-id="${next.id}"><span class="t"><span class="eyebrow">Next up</span><b>${esc(next.what || 'Untitled')}</b><span class="small muted">${esc([next.when, next.qty != null ? next.qty + ' ' + (next.unit || '') : ''].filter(Boolean).join(' · '))}</span></span>${kindOf(next) ? `<span class="tag ${kindOf(next)}">${kindOf(next)}</span>` : ''}</button>`;
+  if (next) h += `<button class="linkrow" data-act="focusTask" data-k="${k}" data-id="${next.id}"><span class="t"><span class="eyebrow">Next up</span><b>${esc(next.what || 'Untitled')}</b><span class="small muted">${esc([timeSpan(next), next.qty != null ? next.qty + ' ' + (next.unit || '') : ''].filter(Boolean).join(' · '))}</span></span>${kindOf(next) ? `<span class="tag ${kindOf(next)}">${kindOf(next)}</span>` : ''}</button>`;
 
   h += `<div class="card"><h2>Work on</h2>
      <select data-act-change="pickFocusTask" style="margin-top:10px" aria-label="Task to focus on"><option value="">No specific task</option>${ts.map(t => `<option value="${t.id}" ${T.taskId === t.id ? 'selected' : ''}>${esc(t.what || 'Untitled')}</option>`).join('')}</select>
@@ -1510,7 +1514,7 @@ V.settings = () => {
     </div>`);
   P['s-labels'] = sec('s-labels', 'Task field labels', `<div class="grid g2">
       ${field('"What" label', 'set|labels.what', st.labels.what)}${field('"How much" label', 'set|labels.howMuch', st.labels.howMuch)}
-      ${field('"When" label', 'set|labels.when', st.labels.when)}${field('"Where" label', 'set|labels.where', st.labels.where)}
+      ${field('"From" label', 'set|labels.when', st.labels.when)}${field('"To" label', 'set|labels.to', st.labels.to)}${field('"Where" label', 'set|labels.where', st.labels.where)}
       ${field('Task placeholder', 'set|placeholders.what', st.placeholders.what)}${field('Unit placeholder', 'set|placeholders.unit', st.placeholders.unit)}
       ${field('Detail placeholder', 'set|placeholders.detail', st.placeholders.detail)}${field('Where placeholder', 'set|placeholders.where', st.placeholders.where)}</div>`);
   P['s-flex'] = sec('s-flex', 'Flexible system', `<div class="grid g2">${field('Grace days per week', 'set|graceDaysPerWeek', st.graceDaysPerWeek, 'type="number" min="0" max="7"')}</div>
@@ -1638,7 +1642,7 @@ LV.timeline = {
     const items = d.tasks.map((x, i) => ({ x, i, m: mins(x) }));
     const anytime = items.filter(o => o.m == null), timed = items.filter(o => o.m != null).sort((a, b) => a.m - b.m);
     let nowPlaced = k !== t, rows = '';
-    const node = o => `<li class="tl-item ${o.x.done ? 'is-done' : isHalf(o.x) ? 'is-half' : ''}"><span class="tl-time">${o.m == null ? '' : esc(o.x.when)}</span><span class="tl-dot"></span><div class="tl-body">${taskRow(k, o.x, o.i, 'today')}</div></li>`;
+    const node = o => `<li class="tl-item ${o.x.done ? 'is-done' : isHalf(o.x) ? 'is-half' : ''}"><span class="tl-time">${o.m == null ? '' : esc(timeSpan(o.x))}</span><span class="tl-dot"></span><div class="tl-body">${taskRow(k, o.x, o.i, 'today')}</div></li>`;
     for (const o of timed) {
       if (!nowPlaced && o.m > nowM) { rows += `<li class="tl-now"><span class="tl-time">${pad(now.getHours())}:${pad(now.getMinutes())}</span><span class="tl-dot"></span><b>Now</b></li>`; nowPlaced = true; }
       rows += node(o);
@@ -1678,7 +1682,7 @@ LV.deck = {
       h += `<div class="dk-card" id="dkcard" data-id="${cur.id}" data-k="${k}">
         <div class="dk-top"><span>${q.length > 1 ? `${deckSkip + 1} of ${q.length} left` : 'Last one'}${isHalf(cur) ? ' · half done' : ''}</span>${kind ? `<span class="tag ${kind}">${kind}</span>` : ''}</div>
         <h2 class="dk-name">${esc(cur.what || 'Untitled task')}</h2>
-        <dl class="dk-facts">${amount ? `<div><dt>How much</dt><dd>${esc(amount)}</dd></div>` : ''}${cur.when ? `<div><dt>When</dt><dd>${esc(cur.when)}</dd></div>` : ''}${cur.where ? `<div><dt>Where</dt><dd>${esc(cur.where)}</dd></div>` : ''}${cur.pd ? `<div><dt>Difficulty</dt><dd>${cur.pd}/10</dd></div>` : ''}</dl>
+        <dl class="dk-facts">${amount ? `<div><dt>How much</dt><dd>${esc(amount)}</dd></div>` : ''}${timeSpan(cur) ? `<div><dt>Time</dt><dd>${esc(timeSpan(cur))}</dd></div>` : ''}${cur.where ? `<div><dt>Where</dt><dd>${esc(cur.where)}</dd></div>` : ''}${cur.pd ? `<div><dt>Difficulty</dt><dd>${cur.pd}/10</dd></div>` : ''}</dl>
         ${cur.detail ? `<p class="dk-detail">${esc(cur.detail)}</p>` : ''}
         <div class="dk-acts"><button class="btn dk-skip" data-act="deckSkip" ${q.length < 2 ? 'disabled' : ''}>Skip</button><button class="btn primary dk-done" data-act="deckDone" data-k="${k}" data-id="${cur.id}">Done</button></div>
         <div class="dk-more"><button class="btn sm" data-act="focusTask" data-k="${k}" data-id="${cur.id}">${px('play', 10)} Focus on it</button><button class="btn sm dk-half ${isHalf(cur) ? 'on' : ''}" data-act="deckHalf" data-k="${k}" data-id="${cur.id}" aria-pressed="${isHalf(cur)}"><i></i>Half</button><button class="btn sm ghost" data-act="toggleTask" data-id="${cur.id}">Edit</button></div>
@@ -1813,7 +1817,7 @@ LV.cyber = {
     const label = { work: 'Deep work', break: 'Break', starter: 'Starter' }[T.mode];
     const on = Math.floor((1 - T.left / T.total) * 30);
     let h = `<div class="dayhead"><div><div class="eyebrow">30/10 system</div><h1 class="title">Focus</h1></div>
-      ${next ? `<button class="cy-next" data-act="focusTask" data-k="${k}" data-id="${next.id}"><span><span class="eyebrow">Next up</span><b>${esc(next.what || 'Untitled')}</b><span class="small muted">${esc([next.when, next.qty != null ? next.qty + ' ' + (next.unit || '') : ''].filter(Boolean).join(' · '))}</span></span>${kindOf(next) ? `<span class="tag ${kindOf(next)}">${kindOf(next)}</span>` : ''}${px('chev', 14)}</button>` : ''}</div>`;
+      ${next ? `<button class="cy-next" data-act="focusTask" data-k="${k}" data-id="${next.id}"><span><span class="eyebrow">Next up</span><b>${esc(next.what || 'Untitled')}</b><span class="small muted">${esc([timeSpan(next), next.qty != null ? next.qty + ' ' + (next.unit || '') : ''].filter(Boolean).join(' · '))}</span></span>${kindOf(next) ? `<span class="tag ${kindOf(next)}">${kindOf(next)}</span>` : ''}${px('chev', 14)}</button>` : ''}</div>`;
     h += `<div class="cy-br"><div class="card focus-card cy-core">
       <div class="cy-tm"><div class="cy-ring" id="tblocks">${Array.from({ length: 30 }, (_, i) => `<i class="${i < on ? 'on' : ''}" style="--i:${i}"></i>`).join('')}</div>
         <div class="cy-clock"><div class="time" id="tdisp">${mmss(T.left)}</div><div class="mode ${T.mode === 'break' ? 'break' : ''}">${T.running ? (T.mode === 'break' ? 'On break' : 'In the zone') : 'Paused'}</div></div></div>
@@ -2036,7 +2040,7 @@ function moTaskRow(k, t, i, mode) {
   const kind = kindOf(t), today = mode === 'today', open = openTask.has(t.id);
   const p = `task|${k}|${t.id}|`;
   const amount = t.qty != null ? `${t.qty}${t.unit ? ' ' + t.unit : ''}` : '';
-  const sub = t.movedTo ? 'Moved to ' + niceDate(t.movedTo, { weekday: 'short', day: 'numeric', month: 'short' }) : t.carriedTo ? 'Rest moved to ' + niceDate(t.carriedTo, { weekday: 'short', day: 'numeric', month: 'short' }) : [t.when, amount, t.detail, t.where].filter(Boolean).join(' · ');
+  const sub = t.movedTo ? 'Moved to ' + niceDate(t.movedTo, { weekday: 'short', day: 'numeric', month: 'short' }) : t.carriedTo ? 'Rest moved to ' + niceDate(t.carriedTo, { weekday: 'short', day: 'numeric', month: 'short' }) : [timeSpan(t), amount, t.detail, t.where].filter(Boolean).join(' · ');
   const dd = t.pd ? (today && t.ad ? `${t.pd}>${t.ad}` : `${t.pd}/10`) : '';
   const grade = t.grade === 'g0' ? '<span class="tag grade">G0</span>' : t.grade === 'g1' ? '<span class="tag grade">G1</span>' : '';
   return `<div class="task ${t.done ? 'done' : isHalf(t) ? 'half' : ''} ${t.movedTo ? 'moved' : ''} ${open ? 'open' : ''}">
@@ -2062,9 +2066,10 @@ function moEditor(k, t, mode) {
       <label class="f"><span>${esc(L.howMuch)}</span>${inp(p + 'qty', t.qty, 'type="number" step="any" inputmode="decimal" placeholder="0"')}</label>
       <label class="f"><span>&nbsp;</span>${inp(p + 'unit', t.unit, `placeholder="${esc(P.unit)}" aria-label="Unit"`)}</label>
       <label class="f"><span>${esc(L.when)}</span>${inp(p + 'when', t.when, 'type="time"')}</label>
-      <label class="f"><span>${esc(L.where)}</span>${inp(p + 'where', t.where, `placeholder="${esc(P.where)}"`)}</label>
+      <label class="f"><span>${esc(L.to)}</span>${inp(p + 'to', t.to, 'type="time"')}</label>
     </div>
     <div class="mo-g2">
+      <label class="f"><span>${esc(L.where)}</span>${inp(p + 'where', t.where, `placeholder="${esc(P.where)}"`)}</label>
       <label class="f"><span>Detail</span>${inp(p + 'detail', t.detail, `placeholder="${esc(P.detail)}"`)}</label>
       <label class="f"><span>Notes</span>${inp(p + 'notes', t.notes, 'placeholder="Notes"')}</label>
     </div>` : ''}
@@ -2519,7 +2524,7 @@ const ACT = {
     let n = 0;
     activeTasks(t).filter(x => x.what && !d.tasks.some(y => normName(y.what) === normName(x.what))).forEach(x => {
       const s = suggestFor(x.what, k);
-      d.tasks.push(newTask({ what: x.what, qty: s && s.qty != null ? s.qty : x.qty, unit: x.unit, detail: x.detail, when: x.when, where: x.where, pd: x.pd, grade: x.grade })); n++;
+      d.tasks.push(newTask({ what: x.what, qty: s && s.qty != null ? s.qty : x.qty, unit: x.unit, detail: x.detail, when: x.when, to: x.to, where: x.where, pd: x.pd, grade: x.grade })); n++;
     });
     save(); render(); toast(n ? `Added ${n} task${n === 1 ? '' : 's'} with 7/10 adjustments` : 'Nothing new to add');
   },
@@ -2528,7 +2533,7 @@ const ACT = {
     const rec = recurringTasks(k).filter(r => !activeTasks(k).some(x => normName(x.what) === normName(r.t.what)));
     const r = rec[+el.dataset.i]; if (!r) return;
     const x = r.t, s = r.s;
-    getDay(k, true).tasks.push(newTask({ what: x.what, qty: s && s.qty != null ? s.qty : x.qty, unit: x.unit, detail: x.detail, when: x.when, where: x.where, pd: x.pd }));
+    getDay(k, true).tasks.push(newTask({ what: x.what, qty: s && s.qty != null ? s.qty : x.qty, unit: x.unit, detail: x.detail, when: x.when, to: x.to, where: x.where, pd: x.pd }));
     save(); render();
   },
   tStart() { tStart(); render(); },
@@ -2625,8 +2630,8 @@ const ACT = {
     } catch (e) { toast('Import failed: ' + e.message); }
   }; f.click(); },
   csv() {
-    const rows = [['date', 'what', 'qty', 'unit', 'detail', 'when', 'where', 'pd', 'ad', 'done', 'grade', 'notes']];
-    taskHistory().forEach(({ k, t }) => rows.push([k, t.what, t.qty ?? '', t.unit, t.detail, t.when, t.where, t.pd ?? '', t.ad ?? '', t.done ? 1 : isHalf(t) ? 0.5 : 0, t.grade, t.notes]));
+    const rows = [['date', 'what', 'qty', 'unit', 'detail', 'when', 'to', 'where', 'pd', 'ad', 'done', 'grade', 'notes']];
+    taskHistory().forEach(({ k, t }) => rows.push([k, t.what, t.qty ?? '', t.unit, t.detail, t.when, t.to, t.where, t.pd ?? '', t.ad ?? '', t.done ? 1 : isHalf(t) ? 0.5 : 0, t.grade, t.notes]));
     download(`aware-mode-tasks-${todayKey()}.csv`, rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
   },
   resetSettings: async () => { if (!(await confirmBox('Reset all settings (prompts, factors, timer, labels) to defaults? Your tasks, rules and journal stay.', 'Reset'))) return; S.settings = defaultSettings(); save(); applyTheme(); render(); },
@@ -2647,7 +2652,8 @@ document.addEventListener('click', e => {
 /* ---------- boot + loading screen ---------- */
 function boot() {
   applyTheme();
-  const sp = $('#splash'), first = location.hash.slice(1) || S.ui.view || 'attack';
+  const sp = $('#splash'), first = location.hash.slice(1) || 'attack'; // plain link opens Today
+  S.ui.date = null;
   if (!sp) return go(first);
   if (S.settings.showSplash === false) { sp.remove(); return go(first); }
   const lines = (S.settings.loadingLines || []).filter(Boolean);
