@@ -1281,7 +1281,7 @@ V.manual = () => {
   const reg = regression();
   let h = `<div class="eyebrow">Treat yourself as a company</div><h1 class="title">Company <u>Manual</u></h1>
     <p class="muted">Detect the problem → find an evidence-based solution → convert it into a rule → apply it daily. Expect violations; reduce them.</p>`;
-  h += `<div class="card">${animeBanner('stats', 'Weekly Stats', `${n} days`)}<div class="stats">
+  h += `<div class="card"><div class="stats">
     <div class="stat"><div class="v">${pct(ct)}</div><div class="k">Today</div></div>
     <div class="stat"><div class="v">${pct(c7)}</div><div class="k">7 days</div></div>
     <div class="stat"><div class="v">${pct(c30)}</div><div class="k">30 days</div></div>
