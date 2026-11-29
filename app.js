@@ -49,7 +49,7 @@ function defaultSettings() {
       '6': 'assets/anime/sat.gif',
       '0': 'assets/anime/sun.gif',
       focus: 'assets/anime/focus.gif',
-      stats: 'assets/anime/focus.gif',
+      stats: 'assets/anime/stats.gif',
     },
     targetDifficulty: 7, hardTasksTarget: 2, maxTasks: 6, easyMax: 4, tolerance: 1, overloadStep: 20, lookback: 3,
     winThreshold: 60, planReminderHour: 18, showPrinciple: true, showFactorsOnToday: true, showJournalOnToday: true, showRulesOnToday: true,
@@ -123,6 +123,7 @@ function migrate(s) {
   s.settings = Object.assign({}, d, s.settings || {});
   if (s.settings.appName === 'Attack Mode') s.settings.appName = 'Aware Mode'; // renamed in v1.0.6
   for (const k of ['labels', 'placeholders', 'timer', 'remind', 'animeGifs']) s.settings[k] = Object.assign({}, d[k], s.settings[k] || {});
+  if (s.settings.animeGifs.stats === 'assets/anime/focus.gif') s.settings.animeGifs.stats = 'assets/anime/stats.gif'; // old default
   const tabs = s.settings.tabs || [];
   s.settings.tabs = tabs.filter(t => TABS.some(x => x.id === t.id));
   TABS.filter(t => !s.settings.tabs.some(x => x.id === t.id)).forEach(t => {

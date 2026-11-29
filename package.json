@@ -4,7 +4,7 @@
   "private": true,
   "description": "Attack Mode personal planner (web + Android)",
   "scripts": {
-    "www": "rm -rf www && mkdir www && cp -r index.html app.js styles.css manifest.webmanifest icons fonts www/",
+    "www": "rm -rf www && mkdir -p www/assets && cp -r index.html app.js sync.js styles.css manifest.webmanifest icons fonts www/ && cp -r assets/anime www/assets/",
     "sync": "npm run www && npx cap sync android"
   },
   "dependencies": {

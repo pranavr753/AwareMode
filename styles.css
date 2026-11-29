@@ -2901,8 +2901,8 @@ a.linkrow.rem-link{color:var(--ink);text-decoration:none}
 [data-style="anime"] .meter>i{background:var(--accent)!important}
 
 /* Anime: GIF banner card */
-.anime-cover{position:relative;width:calc(100% + 32px);margin:-16px -16px 16px;border-radius:14px 14px 0 0;overflow:hidden;height:140px}
-.anime-cover img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
+.anime-cover{position:relative;width:calc(100% + 32px);margin:-16px -16px 16px;border-radius:14px 14px 0 0;overflow:hidden;background:#000}
+.anime-cover img{width:100%;height:auto;max-height:420px;object-fit:contain;display:block}
 .anime-cover .anime-cap{position:absolute;bottom:0;left:0;right:0;background:linear-gradient(to top,rgba(0,0,0,.72) 0%,transparent 100%);padding:10px 14px;display:flex;align-items:flex-end;gap:8px}
 .anime-ico{font-size:1.3rem;line-height:1;flex-shrink:0}
 .anime-ttl{font-weight:800;font-size:1rem;color:#fff;line-height:1.2;text-shadow:0 1px 4px rgba(0,0,0,.5)}
