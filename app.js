@@ -39,7 +39,18 @@ const TABS = [
 
 function defaultSettings() {
   return {
-    appName: 'Aware Mode', myWhy: '', style: 'paperbox', simple: false, theme: 'auto', accent: '#e4572e', fontScale: 100, weekStart: 1,
+    appName: 'Aware Mode', myWhy: '', style: 'anime', simple: false, theme: 'dark', accent: '#ff5a36', fontScale: 100, weekStart: 1,
+    animeGifs: {
+      '1': 'assets/anime/mon.gif',
+      '2': 'assets/anime/tue.gif',
+      '3': 'assets/anime/wed.gif',
+      '4': 'assets/anime/thu.gif',
+      '5': 'assets/anime/fri.gif',
+      '6': 'assets/anime/sat.gif',
+      '0': 'assets/anime/sun.gif',
+      focus: 'assets/anime/focus.gif',
+      stats: 'assets/anime/focus.gif',
+    },
     targetDifficulty: 7, hardTasksTarget: 2, maxTasks: 6, easyMax: 4, tolerance: 1, overloadStep: 20, lookback: 3,
     winThreshold: 60, planReminderHour: 18, showPrinciple: true, showFactorsOnToday: true, showJournalOnToday: true, showRulesOnToday: true,
     labels: { what: 'What exactly', howMuch: 'How much', when: 'When', where: 'Where' },
@@ -111,7 +122,7 @@ function migrate(s) {
   const d = defaultSettings();
   s.settings = Object.assign({}, d, s.settings || {});
   if (s.settings.appName === 'Attack Mode') s.settings.appName = 'Aware Mode'; // renamed in v1.0.6
-  for (const k of ['labels', 'placeholders', 'timer', 'remind']) s.settings[k] = Object.assign({}, d[k], s.settings[k] || {});
+  for (const k of ['labels', 'placeholders', 'timer', 'remind', 'animeGifs']) s.settings[k] = Object.assign({}, d[k], s.settings[k] || {});
   const tabs = s.settings.tabs || [];
   s.settings.tabs = tabs.filter(t => TABS.some(x => x.id === t.id));
   TABS.filter(t => !s.settings.tabs.some(x => x.id === t.id)).forEach(t => {
@@ -123,7 +134,7 @@ function migrate(s) {
   if (!Array.isArray(s.reminders)) s.reminders = defaultReminders(s.settings);
   s.reminders.forEach(r => { r.days = Array.isArray(r.days) ? r.days : []; r.date = r.date || ''; r.go = r.go || ''; });
   s.ui.remFired = s.ui.remFired || {}; s.ui.snoozes = Array.isArray(s.ui.snoozes) ? s.ui.snoozes : [];
-  if (!s.ui.pb) { s.settings.style = 'paperbox'; s.ui.pb = 1; } // Paper Box became the default style
+  if (!s.ui.pb) { s.settings.style = 'anime'; s.ui.pb = 1; } // Anime became the default style
   for (const k in s.days) { const dd = s.days[k]; dd.tasks = dd.tasks || []; dd.factors = dd.factors || {}; dd.journal = dd.journal || {}; dd.rules = dd.rules || {}; }
   return s;
 }
@@ -134,11 +145,52 @@ function load() {
 }
 let S = load();
 let saveWarned = false;
-function save() {
+function saveLocalOnly() {
   if (typeof remSync === 'function') remSync();
   try { localStorage.setItem(LS_KEY, JSON.stringify(S)); }
   catch (e) { if (!saveWarned) { toast('Could not save. Export a backup from Settings.'); saveWarned = true; } }
 }
+function save() {
+  S._ts = Date.now();
+  saveLocalOnly();
+  window.AW_SYNC?.schedulePush?.();
+}
+
+let syncStatus = { ready: false, state: 'signed_out', user: null, lastSyncedAt: null, error: '' };
+let pendingSyncRender = false;
+function isEditingInput() {
+  const a = document.activeElement;
+  return !!(a && a.closest('#main') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+}
+window.AW_SYNC_HOOKS = {
+  getState: () => ({ state: S, ts: S._ts || 0 }),
+  hasUserData: s => !!(s && (
+    Object.keys(s.days || {}).length ||
+    (s.rules || []).length ||
+    (s.woops || []).length ||
+    (s.sessions || []).length
+  )),
+  applyRemote: (remoteState, remoteTs) => {
+    S = migrate(remoteState);
+    S._ts = remoteTs || S._ts || Date.now();
+    saveLocalOnly();
+    applyTheme();
+    if (isEditingInput()) pendingSyncRender = true;
+    else render();
+    toast('Synced from cloud');
+  },
+  onSyncStatus: st => {
+    syncStatus = st;
+    updateSyncPill();
+    if (S.ui.view === 'settings' && !isEditingInput()) render();
+  },
+};
+document.addEventListener('focusout', () => {
+  if (pendingSyncRender && !isEditingInput()) {
+    pendingSyncRender = false;
+    render();
+  }
+});
 
 /* ---------- data helpers ---------- */
 function getDay(k, create) {
@@ -275,6 +327,7 @@ function regression() {
 
 /* ---------- theme + style ---------- */
 const STYLES = [
+  { id: 'anime', name: 'Anime', fixedAccent: true, note: 'Dark Notion cards, daily anime power-up GIF banners.', sw: ['#191919', '#252525', '#ff5a36', '#f0efec'] },
   { id: 'pixel', name: 'Pixel', note: 'Ink, cream, orange. Pixel headings.', sw: ['#151412', '#f4f1ea', '#e4572e', '#2f8f5b'] },
   { id: 'refresh', name: 'Refresh', note: 'Clean sans, italic titles, soft cards.', sw: ['#f4f1ea', '#fffdf8', '#e4572e', '#c2362b'] },
   { id: 'bw', name: 'Pixel B&W', note: 'Black and white only, notched pixels.', sw: ['#000000', '#6b6b6b', '#e4e4e4', '#ffffff'] },
@@ -294,7 +347,7 @@ const STYLES = [
 const styleId = () => (S.settings.style || 'pixel') + (simple() ? '-simple' : '');
 const simple = () => !!S.settings.simple && (S.settings.style === 'paperbox' || S.settings.style === 'mono');
 const SIMPLE_BAR = ['attack', 'plan', 'focus'];
-const SIMPLE_SET = ['s-style', 's-timer', 's-tabs', 's-data'];
+const SIMPLE_SET = ['s-sync', 's-style', 's-timer', 's-tabs', 's-data'];
 const moreTask = new Set();
 let allSettings = false;
 const isMono = () => S.settings.style === 'mono';
@@ -313,7 +366,7 @@ function applyTheme() {
   if (def.id === 'bw' || def.fixedAccent) root.style.removeProperty('--accent'); else root.style.setProperty('--accent', st.accent);
   if (root.dataset.style === 'pixel') root.style.setProperty('--hard', st.accent); else root.style.removeProperty('--hard');
   root.style.setProperty('--fs', (st.fontScale || 100) + '%');
-  const meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.content = def.id === 'cyberpunk' ? '#0C0B14' : def.id === 'paperbox' ? (dark ? '#1C1A17' : '#F5ECDE') : def.id === 'mono' ? (dark ? '#111111' : '#FFFFFF') : dark ? '#0f0e0d' : '#f4f1ea';
+  const meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.content = def.id === 'anime' ? (dark ? '#191919' : '#f7f6f3') : def.id === 'cyberpunk' ? '#0C0B14' : def.id === 'paperbox' ? (dark ? '#1C1A17' : '#F5ECDE') : def.id === 'mono' ? (dark ? '#111111' : '#FFFFFF') : dark ? '#0f0e0d' : '#f4f1ea';
   document.title = st.appName || 'Aware Mode';
 }
 mq.addEventListener?.('change', applyTheme);
@@ -469,7 +522,7 @@ function px(name, size = 18) {
   if (S.settings.style === 'mono' && MO[name]) return `<svg class="pxi" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="shape-rendering:geometricPrecision">${MO[name]}</svg>`;
   if (S.settings.style === 'paperbox' && PB[name]) return `<svg class="pxi" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="shape-rendering:geometricPrecision">${PB[name]}</svg>`;
   if (S.settings.style === 'cyberpunk' && CY[name]) return `<svg class="pxi" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="shape-rendering:geometricPrecision">${CY[name]}</svg>`;
-  if (['refresh', 'simplified', 'gamified', 'studio', 'timeline', 'deck'].includes(S.settings.style) && LINE[name]) return `<svg class="pxi" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="shape-rendering:geometricPrecision">${LINE[name]}</svg>`;
+  if (['refresh', 'simplified', 'gamified', 'studio', 'timeline', 'deck', 'anime'].includes(S.settings.style) && LINE[name]) return `<svg class="pxi" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="shape-rendering:geometricPrecision">${LINE[name]}</svg>`;
   const rows = PX[name]; if (!rows) return '';
   const h = rows.length, w = rows[0].length, fills = { '#': 'currentColor', a: 'var(--accent)', c: '#f4f1ea' };
   let r = '';
@@ -511,6 +564,41 @@ function levelUp(n) {
   document.body.append(el);
 }
 
+function updateSyncPill() {
+  const el = $('#syncpill');
+  if (!el) return;
+  const st = syncStatus;
+  if (!st || !st.ready) { el.hidden = true; return; }
+  el.hidden = false;
+  el.dataset.sync = st.state;
+  if (!st.user) {
+    el.innerHTML = '<i class="sdot"></i><span>Sign in</span>';
+    el.title = 'Sign in with Google to sync across devices';
+  } else if (st.state === 'syncing') {
+    el.innerHTML = '<i class="sdot"></i><span>Syncing</span>';
+    el.title = 'Syncing with cloud…';
+  } else if (st.state === 'offline') {
+    el.innerHTML = '<i class="sdot"></i><span>Offline</span>';
+    el.title = 'Offline — changes saved locally and will sync when online';
+  } else if (st.state === 'error') {
+    el.innerHTML = '<i class="sdot"></i><span>Sync err</span>';
+    el.title = st.error || 'Sync error — tap to retry';
+  } else {
+    el.innerHTML = '<i class="sdot"></i><span>Synced</span>';
+    el.title = `Synced as ${st.user.email || st.user.name || 'Google user'} (tap to sync now)`;
+  }
+}
+
+const ANIME_ICONS = { '0': '🌙', '1': '💪', '2': '⚔️', '3': '⚡', '4': '👊', '5': '🗿', '6': '💥', focus: '🔥', stats: '📊' };
+function animeBanner(slot, title, sub = '') {
+  if (S.settings.style !== 'anime') return '';
+  const gifs = S.settings.animeGifs || defaultSettings().animeGifs;
+  const src = (gifs[slot] || '').trim();
+  if (!src) return '';
+  const ico = ANIME_ICONS[slot] || '⚔️';
+  return `<div class="anime-cover"><img src="${esc(src)}" alt="" loading="lazy"><div class="anime-cap"><span class="anime-ico">${ico}</span><span class="anime-ttl">${esc(title)}</span>${sub ? `<span class="anime-sub">${esc(sub)}</span>` : ''}</div></div>`;
+}
+
 /* ---------- nav ---------- */
 const navTabs = () => S.settings.tabs.filter(t => t.visible || t.id === 'settings');
 // a phone-width bottom bar holds 8 tabs; a 9th (Reminders) moves into Settings there and Settings stays lit while you are in it
@@ -540,6 +628,7 @@ function renderNav() {
     $('#streak').hidden = !s.n;
   }
   $('#streak').title = s.n ? `${s.n}-day streak` : '';
+  updateSyncPill();
   const g = S.settings.style === 'gamified', x = xpInfo(), lv = $('#lvl');
   lv.hidden = !g;
   if (g) lv.innerHTML = `<span class="ring" style="--p:${Math.round(x.into / XP_PER_LEVEL * 100)}"><b>${x.level}</b></span><span class="lt"><b>Level ${x.level}</b><small>${x.into} / ${XP_PER_LEVEL} XP</small></span>`;
@@ -706,7 +795,7 @@ V.attack = () => {
   if (reg && (reg.level === 'bad' || reg.level === 'warn') && k === t) h += `<div class="hint ${reg.level}" style="margin:10px 0"><div>${esc(reg.msg)} <a href="#manual">Open manual</a></div></div>`;
   if (k === t && new Date().getHours() >= st.planReminderHour && tomorrowEmpty) h += `<div class="hint accent" style="margin:10px 0"><div>Plan tomorrow before today ends. <a href="#plan">Build tomorrow</a></div></div>`;
 
-  h += `<div class="card ink"><div class="hero">
+  h += `<div class="card ink">${animeBanner(String(weekday(k)), niceDate(k, { weekday: 'long' }), status === 'rest' ? 'Rest day' : status === 'grace' ? 'Grace day' : 'Attack')}<div class="hero">
       <div><div class="big">${pctDone}<small>%</small></div><div class="small muted">${doneLine(ts)}</div></div>
       <div style="min-width:0">
         <div class="row between"><span class="lbl">${ad != null ? 'Actual load' : 'Planned load'}</span><span class="pixel">${fmt1(load)}<span class="muted">/10</span></span></div>
@@ -789,7 +878,7 @@ V.plan = () => {
   const top = rec.find(r => r.s && r.s.action === 'up') || rec.find(r => r.s && r.s.action === 'down');
   let h = `<div class="dayhead"><div><div class="eyebrow">Build a tomorrow</div><h1 class="title">Tomorrow</h1></div><span class="small muted">${esc(niceDate(k))}</span></div>
     <p class="muted small">Plan it before today ends: exact tasks, amounts, times. Wake up with clarity, not decisions.</p>`;
-  h += `<div class="card ink"><div class="row between"><span class="h2">Balanced plan</span><span class="small muted">${ts.length}/${st.maxTasks} tasks</span></div>
+  h += `<div class="card ink">${animeBanner(String(weekday(k)), niceDate(k, { weekday: 'long' }), 'Tomorrow')}<div class="row between"><span class="h2">Balanced plan</span><span class="small muted">${ts.length}/${st.maxTasks} tasks</span></div>
     <div style="margin-top:10px">${mixBar(ts)}</div></div>`;
   if (top) {
     const i = rec.indexOf(top);
@@ -1116,6 +1205,7 @@ V.focus = () => {
   const label = { work: 'Deep work', break: 'Break', starter: 'Starter' }[T.mode];
   let h = `<div class="eyebrow">30/10 system</div><h1 class="title">Focus</h1>`;
   h += `<div class="card invert focus-card" style="--p:${Math.round((1 - T.left / T.total) * 100)}">
+    ${animeBanner('focus', label, T.mode !== 'starter' ? 'Block ' + T.cycle : 'Starter')}
     <div class="eyebrow">${label}${T.mode !== 'starter' ? ' · block ' + T.cycle : ''}</div>
     <div class="task-name">${esc(task ? task.what : T.mode === 'break' ? 'Rest your eyes' : 'Pick a task below')}</div>
     <div class="time" id="tdisp">${mmss(T.left)}</div>
@@ -1190,7 +1280,7 @@ V.manual = () => {
   const reg = regression();
   let h = `<div class="eyebrow">Treat yourself as a company</div><h1 class="title">Company <u>Manual</u></h1>
     <p class="muted">Detect the problem → find an evidence-based solution → convert it into a rule → apply it daily. Expect violations; reduce them.</p>`;
-  h += `<div class="card"><div class="stats">
+  h += `<div class="card">${animeBanner('stats', 'Weekly Stats', `${n} days`)}<div class="stats">
     <div class="stat"><div class="v">${pct(ct)}</div><div class="k">Today</div></div>
     <div class="stat"><div class="v">${pct(c7)}</div><div class="k">7 days</div></div>
     <div class="stat"><div class="v">${pct(c30)}</div><div class="k">30 days</div></div>
@@ -1238,7 +1328,7 @@ V.insights = () => {
   const focus = S.sessions.filter(s => s.d >= keys[0] && s.type !== 'break').reduce((a, s) => a + s.m, 0);
   let h = `<div class="eyebrow">Track · reflect · adjust</div><h1 class="title"><u>Insights</u></h1>
     <div class="seg" style="margin:10px 0">${[7, 14, 30, 90].map(r => `<button class="${n === r ? 'on' : ''}" data-act="range" data-v="${r}">${r}<span class="u"> days</span></button>`).join('')}</div>`;
-  h += `<div class="card"><div class="stats">
+  h += `<div class="card">${animeBanner('stats', 'Weekly Stats', `${n} days`)}<div class="stats">
     <div class="stat"><div class="v">${pct(comp)}</div><div class="k">Completion</div></div>
     <div class="stat"><div class="v">${fmt1(avg(ads))}</div><div class="k">Avg actual diff.</div></div>
     <div class="stat"><div class="v">${sk.n}</div><div class="k">Streak${sk.graceUsed ? ` (${sk.graceUsed} grace)` : ''}</div></div>
@@ -1374,8 +1464,29 @@ V.settings = () => {
   let h = mo ? '' : `<div class="eyebrow">Everything is yours to change</div><h1 class="title"><u>Settings</u></h1>`;
   { const rl = S.settings.tabs.find(t => t.id === 'remind'), n = S.reminders.filter(r => r.on).length, nx = S.reminders.map(remNext).filter(Boolean).sort((a, b) => a - b)[0];
     h += `<a class="linkrow rem-link no-print" href="#remind" data-nav="remind"><span class="rem-pi">${px('remind', 18)}</span><span class="t"><b>${esc(rl ? rl.label : 'Reminders')}</b><span class="small muted">${n ? `${n} on${nx ? ' · next ' + esc(remWhen(nx)) : ''}` : 'Nudges at the right time, plus task reminders'}</span></span>${px('chev', 14)}</a>`; }
+  P['s-sync'] = sec('s-sync', 'Cloud sync (Google + Firestore)', (() => {
+    const sy = syncStatus;
+    if (!sy.ready) return '<p class="small muted" style="margin-top:0">Cloud sync loads when online. Your data stays safely stored locally on this device.</p>';
+    if (!sy.user) {
+      return `<p class="small muted" style="margin-top:0">Sign in with Google to automatically sync your tasks, manual, WOOPs, focus sessions, and journal between your phone and laptop.</p>
+        <div class="row"><button class="btn primary" data-act="syncSignIn">Sign in with Google</button></div>
+        ${sy.error ? `<p class="small" style="color:var(--bad);margin-top:8px">${esc(sy.error)}</p>` : ''}`;
+    }
+    const when = sy.lastSyncedAt ? new Date(sy.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'just now';
+    return `<div class="sync-user">
+        ${sy.user.photo ? `<img class="sync-ava" src="${esc(sy.user.photo)}" alt="">` : ''}
+        <div style="min-width:0;flex:1"><b>${esc(sy.user.name || sy.user.email || 'Signed in')}</b><div class="small muted">${esc(sy.user.email || '')} · ${sy.state === 'syncing' ? 'Syncing…' : sy.state === 'offline' ? 'Offline (queued locally)' : sy.state === 'error' ? 'Error' : `Synced (${when})`}</div></div>
+      </div>
+      ${sy.error ? `<p class="small" style="color:var(--bad);margin-top:8px">${esc(sy.error)}</p>` : ''}
+      <div class="row" style="margin-top:10px"><button class="btn sm primary" data-act="syncNow">Sync now</button><button class="btn sm ghost" data-act="syncSignOut">Sign out</button></div>`;
+  })());
   P['s-style'] = sec('s-style', 'Style', `<div class="stylepick">${STYLES.map(s => `<button class="${styleId() === s.id ? 'on' : ''}" data-act="setStyle" data-v="${s.id}" aria-pressed="${styleId() === s.id}"><span class="sw">${s.sw.map(c => `<i style="background:${c}"></i>`).join('')}</span><span><b>${s.name}</b><br><span>${s.note}</span></span></button>`).join('')}</div>
     <p class="small muted">Only the look changes. All your data and features stay the same. Light/dark still follows the Theme setting below.${st.style === 'bw' ? ' Pixel B&W ignores the accent colour.' : ''}</p>`);
+  P['s-anime'] = sec('s-anime', 'Anime GIF banners', `<p class="small muted" style="margin-top:0">Shown at the top of Today, Tomorrow, Focus, and Insights when using the <b>Anime</b> style. Paste any direct <code>.gif</code> URL or keep the built-in offline GIFs.</p>
+    <div class="grid g2">
+      ${[['1', 'Monday'], ['2', 'Tuesday'], ['3', 'Wednesday'], ['4', 'Thursday'], ['5', 'Friday'], ['6', 'Saturday'], ['0', 'Sunday'], ['focus', 'Focus timer'], ['stats', 'Insights / stats']].map(([k, lbl]) => field(lbl, `set|animeGifs.${k}`, (st.animeGifs || {})[k] || '', 'placeholder="assets/anime/mon.gif or https://..."')).join('')}
+    </div>
+    <div class="row" style="margin-top:10px"><button class="btn sm" data-act="resetAnimeGifs">Reset default anime GIFs</button></div>`);
   P['s-general'] = sec('s-general', 'General', `<div class="grid g2">
       ${field('App name', 'set|appName', st.appName)}
       <label class="f"${st.style === 'paperbox' || mo ? ' for="pb-none"' : ''}><span>Theme</span>${st.style === 'paperbox' || mo ? `<div class="seg">${['auto', 'light', 'dark'].map(v => `<button type="button" class="${st.theme === v ? 'on' : ''}" data-act="pbTheme" data-v="${v}">${v}</button>`).join('')}</div>` : `<select data-bind="set|theme" data-rr>${['auto', 'light', 'dark'].map(v => `<option ${st.theme === v ? 'selected' : ''}>${v}</option>`).join('')}</select>`}</label>
@@ -1432,8 +1543,8 @@ V.settings = () => {
       <input type="file" id="importFile" accept="application/json,.json" hidden>
       ${NATIVE ? '' : '<p class="small muted">Install: on iPhone open the share menu → Add to Home Screen. On Android/Chrome/Edge use the Install option in the browser menu.</p>'}`);
   // B&W: open sections first, long lists folded together, and no Principles / Loading screen lines (they only feed removed elements)
-  const order = mo ? ['s-style', 's-general', 's-710', 'mo-pair', 's-tabs', 's-flex', 's-timer', 's-manual', 's-data']
-    : ['s-style', 's-general', 's-710', 's-labels', 's-flex', 's-timer', 's-factors', 's-journal', 's-reframe', 's-loading', 's-principles', 's-manual', 's-tabs', 's-data'];
+  const order = mo ? ['s-sync', 's-style', 's-general', 's-710', 'mo-pair', 's-tabs', 's-flex', 's-timer', 's-manual', 's-data']
+    : ['s-sync', 's-style', 's-anime', 's-general', 's-710', 's-labels', 's-flex', 's-timer', 's-factors', 's-journal', 's-reframe', 's-loading', 's-principles', 's-manual', 's-tabs', 's-data'];
   P['mo-pair'] = `<div class="mo-pair">${P['s-labels']}${P['s-factors']}${P['s-journal']}${P['s-reframe']}</div>`;
   // Simple styles: only the everyday sections until you ask for the rest
   if (simple() && !allSettings) return h + SIMPLE_SET.map(id => P[id]).join('') + `<button class="btn ${mo ? 'grey' : 'pill'} block" data-act="allSettings">${px('plus', 14)}Show all settings</button>`;
@@ -2471,6 +2582,15 @@ const ACT = {
     toast(`Snoozed until ${hhmm(new Date(at))}`);
   },
   resetAccent() { S.settings.accent = defaultSettings().accent; applyTheme(); save(); render(); },
+  resetAnimeGifs() { S.settings.animeGifs = Object.assign({}, defaultSettings().animeGifs); save(); render(); toast('Anime GIFs reset'); },
+  syncSignIn() { if (!window.AW_SYNC) return toast('Sync unavailable offline'); window.AW_SYNC.signIn(); },
+  async syncSignOut() { if (!window.AW_SYNC) return; await window.AW_SYNC.signOut(); toast('Signed out'); },
+  syncNow() { if (!window.AW_SYNC) return toast('Sync unavailable offline'); window.AW_SYNC.syncNow(); },
+  syncTap() {
+    if (!window.AW_SYNC) return toast('Sync unavailable offline');
+    if (!syncStatus.user) { window.AW_SYNC.signIn(); return; }
+    window.AW_SYNC.syncNow();
+  },
   toggleRest(el) { const v = +el.dataset.v, a = S.settings.restDays; const i = a.indexOf(v); if (i >= 0) a.splice(i, 1); else a.push(v); save(); render(); },
   leAdd(el) { getPath(S.settings, el.dataset.path).push(''); save(); render(); const r = document.querySelectorAll(`[data-bind^="list|${el.dataset.path}|"]`); r[r.length - 1]?.focus(); },
   leDel(el) { getPath(S.settings, el.dataset.path).splice(+el.dataset.i, 1); save(); render(); },

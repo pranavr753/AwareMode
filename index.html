@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#F5ECDE">
+<meta name="theme-color" content="#191919">
 <meta name="description" content="Aware Mode: personal Attack Today/Tomorrow planner: 7/10 system, 30/10 focus timer, WOOP, company manual.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Aware Mode">
 <title>Aware Mode</title>
-<script>try{var u=JSON.parse(localStorage.getItem('attackmode.data.v1')||'{}'),s=u.settings||{},y=u.ui&&u.ui.pb?s.style||'paperbox':'paperbox';var d=document.documentElement;d.dataset.style=y;d.dataset.layout=({studio:'rail',terminal:'term',timeline:'timeline',deck:'deck',cyberpunk:'cyber',paperbox:'paper',mono:'mono'})[y]||'tabs';}catch(e){document.documentElement.dataset.style='paperbox';document.documentElement.dataset.layout='paper';}</script>
+<script>try{var u=JSON.parse(localStorage.getItem('attackmode.data.v1')||'{}'),s=u.settings||{},y=u.ui&&u.ui.pb?s.style||'anime':'anime';var d=document.documentElement;d.dataset.style=y;d.dataset.layout=({studio:'rail',terminal:'term',timeline:'timeline',deck:'deck',cyberpunk:'cyber',paperbox:'paper',mono:'mono'})[y]||'tabs';}catch(e){document.documentElement.dataset.style='anime';document.documentElement.dataset.layout='tabs';}</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -26,7 +26,7 @@
   <div class="load"><div class="row"><span>Loading your plan</span><span id="splashPct">0%</span></div><div class="blocks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
   <div class="ld">Loading…</div>
 </div>
-<header class="top"><div class="bar"><button class="menu-btn" data-act="menu" aria-label="Menu"><i></i><i></i><i></i></button><div class="brand" id="brand">Aware <b>Mode</b></div><div class="lvl" id="lvl" hidden></div><span class="spacer"></span><span class="pill" id="streak" hidden></span></div></header>
+<header class="top"><div class="bar"><button class="menu-btn" data-act="menu" aria-label="Menu"><i></i><i></i><i></i></button><div class="brand" id="brand">Aware <b>Mode</b></div><div class="lvl" id="lvl" hidden></div><span class="spacer"></span><button class="pill sync-pill" id="syncpill" data-act="syncTap" type="button" hidden></button><span class="pill" id="streak" hidden></span></div></header>
 <nav id="nav" aria-label="Sections"></nav>
 <div id="scrim"></div>
 <form id="cmd" autocomplete="off"><div id="cmdout">type help, or press 1-9</div><label><span>&gt;</span><input type="text" spellcheck="false" autocapitalize="off" aria-label="Command"></label></form>
@@ -34,5 +34,6 @@
 <div id="modal" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
+<script type="module" src="sync.js"></script>
 </body>
 </html>
