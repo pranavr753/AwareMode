@@ -636,7 +636,7 @@ function renderNav() {
   lv.hidden = !g;
   if (g) lv.innerHTML = `<span class="ring" style="--p:${Math.round(x.into / XP_PER_LEVEL * 100)}"><b>${x.level}</b></span><span class="lt"><b>Level ${x.level}</b><small>${x.into} / ${XP_PER_LEVEL} XP</small></span>`;
   if (g && S.ui.lvl && x.level > S.ui.lvl) levelUp(x.level);
-  if (S.ui.lvl !== x.level) { S.ui.lvl = x.level; save(); }
+  if (S.ui.lvl !== x.level) { S.ui.lvl = x.level; saveLocalOnly(); }
 }
 
 /* Paper Box: 5-cell bottom bar (first four tabs + More) and a Menu tile grid with every tab */
@@ -2367,7 +2367,7 @@ function render() {
 function go(view) {
   if (!V[view]) view = 'attack';
   const changed = S.ui.view !== view;
-  S.ui.view = view; save();
+  S.ui.view = view; saveLocalOnly(); // screen state only: must not look like a data change to sync
   if (location.hash !== '#' + view) history.replaceState(null, '', '#' + view);
   render();
   if (changed) window.scrollTo(0, 0);
@@ -2430,7 +2430,7 @@ const openMore = new Set();
 document.addEventListener('toggle', e => {
   const d = e.target;
   if (d.dataset?.more) { d.open ? openMore.add(d.dataset.more) : openMore.delete(d.dataset.more); }
-  if (d.dataset?.sec && S.ui.open[d.dataset.sec] !== d.open) { S.ui.open[d.dataset.sec] = d.open; save(); }
+  if (d.dataset?.sec && S.ui.open[d.dataset.sec] !== d.open) { S.ui.open[d.dataset.sec] = d.open; saveLocalOnly(); }
 }, true);
 
 const CHANGE = {
