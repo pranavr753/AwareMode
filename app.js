@@ -156,6 +156,7 @@ function save() {
   S._ts = Date.now();
   saveLocalOnly();
   window.AW_SYNC?.schedulePush?.();
+  calSchedule();
 }
 
 let syncStatus = { ready: false, state: 'signed_out', user: null, lastSyncedAt: null, error: '' };
@@ -183,6 +184,7 @@ window.AW_SYNC_HOOKS = {
   },
   onSyncStatus: st => {
     syncStatus = st;
+    if (st.user && !calBooted) { calBooted = true; setTimeout(() => calSync(false), 2500); }
     updateSyncPill();
     if (S.ui.view === 'settings' && !isEditingInput()) render();
   },
@@ -1485,6 +1487,11 @@ V.settings = () => {
       ${sy.error ? `<p class="small" style="color:var(--bad);margin-top:8px">${esc(sy.error)}</p>` : ''}
       <div class="row" style="margin-top:10px"><button class="btn sm primary" data-act="syncNow">Sync now</button><button class="btn sm ghost" data-act="syncSignOut">Sign out</button></div>`;
   })());
+  P['s-cal'] = sec('s-cal', 'Google Calendar reminders', !syncStatus.user ? '<p class="small muted" style="margin-top:0">Sign in with Google above first.</p>'
+    : `<p class="small muted" style="margin-top:0">Tasks with a ${esc(S.settings.labels.when)} time go into an "Aware Mode" calendar in your Google Calendar, which reminds you before each one.</p>
+    ${S.settings.calOn ? `<div class="grid g2">${field('Remind me (minutes before)', 'set|calLead', Number.isInteger(S.settings.calLead) ? S.settings.calLead : 10, 'type="number" min="0" max="240" inputmode="numeric"')}</div>
+      <div class="row" style="margin-top:10px"><button class="btn sm primary" data-act="calSyncNow">Sync calendar now</button><button class="btn sm ghost" data-act="calDisconnect">Disconnect</button></div>`
+      : '<div class="row"><button class="btn primary" data-act="calConnect">Connect Google Calendar</button></div>'}`);
   P['s-style'] = sec('s-style', 'Style', `<div class="stylepick">${STYLES.map(s => `<button class="${styleId() === s.id ? 'on' : ''}" data-act="setStyle" data-v="${s.id}" aria-pressed="${styleId() === s.id}"><span class="sw">${s.sw.map(c => `<i style="background:${c}"></i>`).join('')}</span><span><b>${s.name}</b><br><span>${s.note}</span></span></button>`).join('')}</div>
     <p class="small muted">Only the look changes. All your data and features stay the same. Light/dark still follows the Theme setting below.${st.style === 'bw' ? ' Pixel B&W ignores the accent colour.' : ''}</p>`);
   P['s-anime'] = sec('s-anime', 'Anime GIF banners', `<p class="small muted" style="margin-top:0">Shown at the top of Today, Tomorrow, Focus, and Insights when using the <b>Anime</b> style. Paste any direct <code>.gif</code> URL or keep the built-in offline GIFs.</p>
@@ -1548,8 +1555,8 @@ V.settings = () => {
       <input type="file" id="importFile" accept="application/json,.json" hidden>
       ${NATIVE ? '' : '<p class="small muted">Install: on iPhone open the share menu → Add to Home Screen. On Android/Chrome/Edge use the Install option in the browser menu.</p>'}`);
   // B&W: open sections first, long lists folded together, and no Principles / Loading screen lines (they only feed removed elements)
-  const order = mo ? ['s-sync', 's-style', 's-general', 's-710', 'mo-pair', 's-tabs', 's-flex', 's-timer', 's-manual', 's-data']
-    : ['s-sync', 's-style', 's-anime', 's-general', 's-710', 's-labels', 's-flex', 's-timer', 's-factors', 's-journal', 's-reframe', 's-loading', 's-principles', 's-manual', 's-tabs', 's-data'];
+  const order = mo ? ['s-sync', 's-cal', 's-style', 's-general', 's-710', 'mo-pair', 's-tabs', 's-flex', 's-timer', 's-manual', 's-data']
+    : ['s-sync', 's-cal', 's-style', 's-anime', 's-general', 's-710', 's-labels', 's-flex', 's-timer', 's-factors', 's-journal', 's-reframe', 's-loading', 's-principles', 's-manual', 's-tabs', 's-data'];
   P['mo-pair'] = `<div class="mo-pair">${P['s-labels']}${P['s-factors']}${P['s-journal']}${P['s-reframe']}</div>`;
   // Simple styles: only the everyday sections until you ask for the rest
   if (simple() && !allSettings) return h + SIMPLE_SET.map(id => P[id]).join('') + `<button class="btn ${mo ? 'grey' : 'pill'} block" data-act="allSettings">${px('plus', 14)}Show all settings</button>`;
@@ -2589,6 +2596,13 @@ const ACT = {
   },
   resetAccent() { S.settings.accent = defaultSettings().accent; applyTheme(); save(); render(); },
   resetAnimeGifs() { S.settings.animeGifs = Object.assign({}, defaultSettings().animeGifs); save(); render(); toast('Anime GIFs reset'); },
+  async calConnect() { try { location.href = (await apiCall('/cal/start', { tz: tzName() })).url; } catch (e) { toast(e.message); } },
+  async calDisconnect() {
+    if (!(await confirmBox('Stop putting tasks in Google Calendar? The Aware Mode calendar stays there; delete it in Google Calendar if you want.', 'Disconnect'))) return;
+    try { await apiCall('/cal/disconnect'); } catch (e) { }
+    S.settings.calOn = false; localStorage.removeItem('aw.calHash'); save(); render();
+  },
+  calSyncNow() { localStorage.removeItem('aw.calHash'); calSync(true); },
   syncSignIn() { if (!window.AW_SYNC) return toast('Sync unavailable offline'); window.AW_SYNC.signIn(); },
   async syncSignOut() { if (!window.AW_SYNC) return; await window.AW_SYNC.signOut(); toast('Signed out'); },
   syncNow() { if (!window.AW_SYNC) return toast('Sync unavailable offline'); window.AW_SYNC.syncNow(); },
@@ -2648,6 +2662,170 @@ document.addEventListener('click', e => {
   if (n) { e.preventDefault(); document.documentElement.classList.remove('menu-open'); go(n.dataset.nav); }
   else if (e.target.id === 'scrim') { document.documentElement.classList.remove('menu-open'); renderNav(); }
 });
+
+/* ---------- voice + Google Calendar (backend: worker/, a Cloudflare Worker) ---------- */
+const AW_API = localStorage.getItem('aw.api') || 'https://aware-mode.pranavr753.workers.dev';
+const tzName = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+async function apiCall(path, body) {
+  const tok = await window.AW_SYNC?.getToken?.();
+  if (!tok) throw new Error('Sign in from Settings first');
+  const r = await fetch(AW_API + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tok }, body: JSON.stringify(body || {}) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || `Request failed (${r.status})`);
+  return d;
+}
+
+// Voice: tap the mic, talk, tap again. The AI adds or updates tasks, factors and journal directly.
+var VO = { st: 'idle', rec: null, stream: null, chunks: [], timer: 0 };
+function micUi() {
+  const b = $('#mic'), h = $('#micHint');
+  if (!b) return;
+  b.dataset.st = VO.st;
+  b.setAttribute('aria-label', VO.st === 'rec' ? 'Stop recording' : 'Talk to add or update tasks');
+  h.hidden = VO.st === 'idle';
+  h.innerHTML = VO.st === 'rec'
+    ? '<b>Listening… tap ■ when done</b><span>"Study Flink, read the docs, 6 to 7 pm, difficulty 7"</span><span>"Flink is done, it was an 8, checkpointing was confusing"</span><span>"Slept 6 hours, exhaustion 4"</span>'
+    : '<b>Working on it…</b>';
+}
+async function micTap() {
+  if (VO.st === 'busy') return;
+  if (VO.st === 'rec') return micStop();
+  if (!syncStatus.user) return toast('Sign in from Settings to use voice');
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('This browser cannot record audio');
+  try { VO.stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) { return toast('Microphone blocked. Allow it in the browser settings.'); }
+  VO.chunks = [];
+  VO.rec = new MediaRecorder(VO.stream);
+  VO.rec.ondataavailable = e => { if (e.data.size) VO.chunks.push(e.data); };
+  VO.rec.start();
+  VO.st = 'rec'; micUi();
+  VO.timer = setTimeout(micStop, 120000);
+}
+async function micStop() {
+  clearTimeout(VO.timer);
+  const rec = VO.rec;
+  if (!rec) return;
+  VO.st = 'busy'; micUi();
+  await new Promise(r => { rec.onstop = r; rec.stop(); });
+  VO.stream.getTracks().forEach(t => t.stop());
+  VO.rec = null;
+  try {
+    const audio = await toWav16k(new Blob(VO.chunks, { type: rec.mimeType }));
+    applyVoice(await apiCall('/voice', { audio, context: voiceContext() }));
+  } catch (e) { toast(e.message || 'Voice failed'); }
+  VO.st = 'idle'; micUi();
+}
+// 16 kHz mono WAV: small, and every speech model reads it
+async function toWav16k(blob) {
+  const ac = new AudioContext();
+  const buf = await ac.decodeAudioData(await blob.arrayBuffer());
+  ac.close();
+  const n = Math.ceil(buf.duration * 16000);
+  if (n < 8000) throw new Error('Too short. Hold on a bit longer.');
+  const off = new OfflineAudioContext(1, n, 16000), src = off.createBufferSource();
+  src.buffer = buf; src.connect(off.destination); src.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  let sum = 0; for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i];
+  if (Math.sqrt(sum / pcm.length) < 0.003) throw new Error("Didn't hear anything. Check the microphone."); // silence makes the speech model invent words
+  const v = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + pcm.length * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 0x7fff, true);
+  const bytes = new Uint8Array(v.buffer);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function voiceContext() {
+  const t = todayKey(), tm = addDays(t, 1), now = new Date();
+  const def = S.ui.view === 'plan' ? tm : S.ui.view === 'attack' && S.ui.date && !isPast(S.ui.date) ? S.ui.date : t;
+  const days = [...new Set([t, tm, def])];
+  const recent = Object.keys(S.days).sort().slice(-21);
+  return {
+    now: `${t} ${pad(now.getHours())}:${pad(now.getMinutes())}`, weekday: now.toLocaleDateString('en-US', { weekday: 'long' }),
+    today: t, tomorrow: tm, defaultDay: def,
+    tasks: Object.fromEntries(days.map(k => [k, (S.days[k]?.tasks || []).filter(x => !x.movedTo).map(x => ({ id: x.id, what: x.what, from: x.when, to: x.to, pd: x.pd, ad: x.ad, done: x.done, half: x.half }))])),
+    factors: S.settings.factors.map(f => ({ id: f.id, name: f.name, type: f.type, min: f.min, max: f.max, unit: f.unit })),
+    journal: S.settings.journalPrompts,
+    vocab: [...new Set(recent.flatMap(k => S.days[k].tasks.map(x => x.what)).filter(Boolean))].slice(-40),
+  };
+}
+function applyVoice(res) {
+  const n = { add: 0, update: 0, factor: 0, journal: 0 };
+  for (const a of res.actions || []) {
+    if (!a.day || isPast(a.day)) continue;
+    const d = getDay(a.day, true);
+    if (a.op === 'add') {
+      d.tasks.push(newTask({ what: a.what, detail: a.detail || '', qty: a.qty ?? null, unit: a.unit || '', when: a.from || '', to: a.to || '', where: a.where || '', pd: a.pd ?? null }));
+      n.add++;
+    } else if (a.op === 'update') {
+      const t = findTask(a.day, a.id);
+      if (!t) continue;
+      if (a.status === 'done') { t.done = true; t.half = false; }
+      else if (a.status === 'half') { t.done = false; t.half = true; }
+      else if (a.status === 'not_done') { t.done = false; t.half = false; }
+      // moving the start keeps the length
+      if (a.from && !a.to && hm(t.when) != null && hm(t.to) != null) { const e = (hm(t.to) + hm(a.from) - hm(t.when) + 1440) % 1440; t.to = pad(Math.floor(e / 60)) + ':' + pad(e % 60); }
+      for (const [k, f] of [['from', 'when'], ['to', 'to'], ['where', 'where'], ['what', 'what'], ['detail', 'detail'], ['ad', 'ad'], ['pd', 'pd']]) if (a[k] != null) t[f] = a[k];
+      if (a.note) t.notes = t.notes ? t.notes + '\n' + a.note : a.note;
+      n.update++;
+    } else if (a.op === 'factor') {
+      const f = S.settings.factors.find(x => x.id === a.id);
+      if (!f) continue;
+      let v = a.value;
+      if (f.type === 'yesno') v = /^(y|yes|true|1)/i.test(v);
+      else if (f.type === 'scale' || f.type === 'number') {
+        v = parseFloat(v);
+        if (!Number.isFinite(v)) continue;
+        if (f.type === 'scale') v = Math.min(+f.max || 5, Math.max(+f.min || 1, Math.round(v)));
+      }
+      d.factors[f.id] = v; n.factor++;
+    } else if (a.op === 'journal') {
+      const q = S.settings.journalPrompts[a.index];
+      if (q == null) continue;
+      d.journal[q] = d.journal[q] ? d.journal[q] + '\n' + a.text : a.text; n.journal++;
+    }
+  }
+  const parts = [n.add && `added ${n.add} task${n.add > 1 ? 's' : ''}`, n.update && `updated ${n.update} task${n.update > 1 ? 's' : ''}`, n.factor && `logged ${n.factor} factor${n.factor > 1 ? 's' : ''}`, n.journal && `wrote ${n.journal} journal answer${n.journal > 1 ? 's' : ''}`].filter(Boolean);
+  if (!parts.length) return toast(res.transcript ? `Nothing to change in: "${res.transcript.slice(0, 80)}"` : "Didn't catch that. Try again.");
+  save(); render();
+  toast(parts.join(', ').replace(/^./, c => c.toUpperCase()));
+}
+$('#mic')?.addEventListener('click', micTap);
+
+// Google Calendar: tasks with a From time become events in an "Aware Mode" calendar, with a reminder before each.
+var calTimer = 0, calBusy = false, calBooted = false;
+function calSchedule() { if (!S.settings.calOn) return; clearTimeout(calTimer); calTimer = setTimeout(() => calSync(false), 4000); }
+const calTasks = k => (S.days[k]?.tasks || []).filter(t => hm(t.when) != null && !t.movedTo)
+  .map(t => ({ id: t.id, what: t.what, detail: t.detail, qty: t.qty, unit: t.unit, from: t.when, to: hm(t.to) != null ? t.to : '', where: t.where, pd: t.pd, done: t.done }));
+async function calSync(loud) {
+  if (!S.settings.calOn || !syncStatus.user || calBusy) return;
+  const t = todayKey(), lead = Number.isInteger(S.settings.calLead) ? S.settings.calLead : 10;
+  const old = JSON.parse(localStorage.getItem('aw.calHash') || '{}'), days = {}, hashes = {};
+  for (let i = 0; i < 8; i++) {
+    const k = addDays(t, i), p = calTasks(k);
+    hashes[k] = JSON.stringify([lead, tzName(), p]);
+    if (hashes[k] !== old[k]) days[k] = p;
+  }
+  if (!Object.keys(days).length) { if (loud) toast('Calendar is up to date'); return; }
+  calBusy = true;
+  try {
+    const r = await apiCall('/cal/sync', { days, tz: tzName(), lead });
+    if (r.connected === false) { S.settings.calOn = false; save(); render(); toast('Google Calendar is disconnected. Connect it again in Settings.'); }
+    else { localStorage.setItem('aw.calHash', JSON.stringify(hashes)); if (loud) toast(`Calendar synced: ${r.created} new, ${r.updated} changed, ${r.deleted} removed`); }
+  } catch (e) { if (loud) toast(e.message); }
+  calBusy = false;
+}
+{ // coming back from Google's permission page
+  const p = new URLSearchParams(location.search), c = p.get('cal');
+  if (c) {
+    history.replaceState(null, '', location.pathname + location.hash);
+    if (c === 'ok') { S.settings.calOn = true; localStorage.removeItem('aw.calHash'); saveLocalOnly(); setTimeout(() => toast('Google Calendar connected'), 1500); }
+    else setTimeout(() => toast('Could not connect Google Calendar. Try again.'), 1500);
+  }
+}
 
 /* ---------- boot + loading screen ---------- */
 function boot() {

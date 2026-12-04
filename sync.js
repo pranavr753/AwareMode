@@ -288,4 +288,5 @@ window.AW_SYNC = {
   syncNow,
   schedulePush,
   getStatus: () => ({ ...status }),
+  getToken: () => (currentUser ? currentUser.getIdToken() : Promise.resolve(null)),
 };

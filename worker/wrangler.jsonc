@@ -1,0 +1,16 @@
+{
+  // Aware Mode API (voice + Google Calendar). Secrets are set with `wrangler secret put`, never stored here.
+  "name": "aware-mode",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "ai": { "binding": "AI" },
+  "kv_namespaces": [{ "binding": "KV", "id": "08bb4ee6131143fa8e3eafcb97e3dd62" }],
+  "vars": {
+    "FIREBASE_PROJECT": "aware-mode",
+    "APP_ORIGIN": "https://pranavr753.github.io",
+    "APP_URL": "https://pranavr753.github.io/AwareMode/",
+    "GOOGLE_CLIENT_ID": ""
+  },
+  "observability": { "enabled": true }
+}
