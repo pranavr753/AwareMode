@@ -10,7 +10,7 @@
     "FIREBASE_PROJECT": "aware-mode",
     "APP_ORIGIN": "https://pranavr753.github.io",
     "APP_URL": "https://pranavr753.github.io/AwareMode/",
-    "GOOGLE_CLIENT_ID": ""
+    "GOOGLE_CLIENT_ID": "1033237232031-4oskbb9lk85g8lm4jvb7sgsje1jel5db.apps.googleusercontent.com"
   },
   "observability": { "enabled": true }
 }
