@@ -866,7 +866,8 @@ function journalForm(k) {
   const names = l => l.map(t => esc(t.what || 'untitled')).join(', ');
   const summary = ts.length ? `<div class="hint" style="margin-bottom:10px"><div><b>Plan vs result:</b> planned ${ts.length}, completed ${done.length}${half.length ? `, half done ${half.length}` : ''}. Avg predicted ${fmt1(dayAvg(k, 'pd'))} vs actual ${fmt1(dayAvg(k, 'ad'))}.
      ${half.length ? `<br>Half done: ${names(half)}` : ''}${open.length ? `<br>Not done: ${names(open)}` : ''}</div></div>` : '';
-  return summary + st.journalPrompts.map((q, i) => `<label class="f" style="margin-bottom:10px"><span>${esc(q)}</span><textarea data-bind="journal|${k}|${i}">${esc(d.journal[q] || '')}</textarea></label>`).join('')
+  const claude = `<div class="row" style="margin-bottom:10px"><button class="btn sm" data-act="pasteClaude" data-k="${k}">Paste from Claude</button><button class="btn sm ghost" data-act="copyForClaude">Copy setup for Claude</button></div>`;
+  return claude + summary + st.journalPrompts.map((q, i) => `<label class="f" style="margin-bottom:10px"><span>${esc(q)}</span><textarea data-bind="journal|${k}|${i}">${esc(d.journal[q] || '')}</textarea></label>`).join('')
     + `<label class="f"><span>Free notes</span><textarea data-bind="day|${k}|note">${esc(d.note || '')}</textarea></label>`;
 }
 function sheetForPrint(k) {
@@ -1550,7 +1551,7 @@ V.settings = () => {
   P['s-tabs'] = sec('s-tabs', mo ? 'Navigation · show/hide, rename, reorder' : 'Navigation', st.tabs.map((t, i) => `<div class="le-row">${t.id === 'settings' ? '<span style="width:18px"></span>' : `<input type="checkbox" data-bind="tab|${t.id}|visible" data-rr ${t.visible ? 'checked' : ''} aria-label="Show ${esc(t.label)}">`}
       ${inp(`tab|${t.id}|label`, t.label)}<button class="icon-btn" data-act="tabMove" data-i="${i}" data-dir="-1">↑</button><button class="icon-btn" data-act="tabMove" data-i="${i}" data-dir="1">↓</button></div>`).join(''));
   P['s-data'] = sec('s-data', 'Data & backup', `<p class="small muted" style="margin-top:0">Your data is stored only in this browser on this device. Export a backup regularly, and use it to move data between phone and laptop.</p>
-      <div class="row"><button class="btn primary" data-act="export">${mo ? px('dl', 14) : ''}Export backup (.json)</button><button class="btn" data-act="import">${mo ? px('ul', 14) : ''}Import backup file</button><button class="btn" data-act="pasteBackup">${mo ? px('paste', 14) : ''}Paste backup</button>${NATIVE ? '' : '<button class="btn" data-act="csv">' + (mo ? px('dl', 14) : '') + 'Export tasks (.csv)</button>'}</div>
+      <div class="row"><button class="btn primary" data-act="export">${mo ? px('dl', 14) : ''}Export backup (.json)</button><button class="btn" data-act="import">${mo ? px('ul', 14) : ''}Import backup file</button><button class="btn" data-act="pasteBackup">${mo ? px('paste', 14) : ''}Paste backup</button><button class="btn" data-act="pasteClaude">${mo ? px('paste', 14) : ''}Paste from Claude</button><button class="btn" data-act="copyForClaude">Copy setup for Claude</button>${NATIVE ? '' : '<button class="btn" data-act="csv">' + (mo ? px('dl', 14) : '') + 'Export tasks (.csv)</button>'}</div>
       <div class="row" style="margin-top:12px"><button class="btn sm" data-act="resetSettings">Reset settings to defaults</button><button class="btn sm danger" data-act="wipe">${mo ? px('x', 14) : ''}Erase all data</button></div>
       <input type="file" id="importFile" accept="application/json,.json" hidden>
       ${NATIVE ? '' : '<p class="small muted">Install: on iPhone open the share menu → Add to Home Screen. On Android/Chrome/Edge use the Install option in the browser menu.</p>'}`);
@@ -2298,7 +2299,7 @@ LV.mono = {
   },
 };
 
-const CMD_HELP = 'today | tomorrow | focus | woop | manual | insights | history | reminders | settings | 1-9 | remind <hh:mm> <text> | add <task> | done <n> | half <n> | undo <n> | start | pause | reset | style <name> | help';
+const CMD_HELP = 'today | tomorrow | focus | woop | manual | insights | history | reminders | settings | 1-9 | remind <hh:mm> <text> | add <task> | done <n> | half <n> | undo <n> | start | pause | reset | style <name> | paste | copy | help';
 function runCmd(raw) {
   const [c0, ...rest] = raw.trim().split(/\s+/), c = (c0 || '').toLowerCase(), arg = rest.join(' ');
   const views = { today: 'attack', t: 'attack', tomorrow: 'plan', plan: 'plan', focus: 'focus', f: 'focus', woop: 'woop', manual: 'manual', insights: 'insights', history: 'history', reminders: 'remind', settings: 'settings' };
@@ -2338,6 +2339,8 @@ function runCmd(raw) {
     if (!st) return 'styles: ' + STYLES.map(x => x.id).join(' ');
     ACT.setStyle({ dataset: { v: st.id } }); return 'style ' + st.id;
   }
+  if (c === 'paste') { ACT.pasteClaude(); return 'paste your block from Claude'; }
+  if (c === 'copy') { ACT.copyForClaude(); return 'copied your setup for Claude'; }
   if (c === 'clear') return '';
   return `unknown command: ${c}. type help`;
 }
@@ -2634,6 +2637,17 @@ const ACT = {
       S = migrate(data); save(); applyTheme(); render(); toast('Backup restored');
     } catch (e) { toast('Restore failed: ' + e.message); }
   },
+  async pasteClaude(el) {
+    const txt = await modal(`<h2>Paste from Claude</h2><p class="small muted">Paste the AwareMode block from your check-in with Claude. It adds to that day: tasks, factors, rules, journal and tomorrow's plan. Nothing else changes.</p><textarea id="pcl" style="min-height:160px;font-family:ui-monospace,monospace;font-size:.75rem"></textarea>`, [{ label: 'Cancel', value: null, cls: 'ghost' }, { label: 'Add to my day', value: 'go', cls: 'primary' }], () => $('#pcl')?.value);
+    if (!txt) return;
+    let res;
+    try { res = claudeMerge(S, txt, el?.dataset?.k); } catch (e) { return toast('Paste failed: ' + e.message); }
+    if (res.past && !(await confirmBox(`This block is for ${esc(niceDate(res.day))}, a past day. Add it anyway?`, 'Add it'))) return;
+    res.apply();
+    save(); render();
+    toast(res.summary || 'Nothing new to add');
+  },
+  copyForClaude() { copyText(claudeSetup(S)); },
   import() { const f = $('#importFile'); f.value = ''; f.onchange = async () => {
     const file = f.files[0]; if (!file) return;
     try {
@@ -2662,6 +2676,93 @@ document.addEventListener('click', e => {
   if (n) { e.preventDefault(); document.documentElement.classList.remove('menu-open'); go(n.dataset.nav); }
   else if (e.target.id === 'scrim') { document.documentElement.classList.remove('menu-open'); renderNav(); }
 });
+
+/* ---------- Paste from Claude ----------
+   Claude runs the nightly check-in in chat and ends with a block like:
+   AWAREMODE {"day":"2026-12-30","tasks":[{"what":"Study Flink","status":"done","actual":8,"note":"…"}],
+     "plan":[{"what":"Gym","from":"07:00","to":"08:00","predicted":6}],"factors":{"Sleep":6.5,"Diet quality":4},
+     "rules":{"Lights out by 11":true},"journal":{"What worked and what did not?":"…"},"note":"…"}
+   Tasks, factors, rules and journal prompts are matched by name (or id), so the block works with your own settings.
+   Pasting the same block twice changes nothing the second time. */
+function claudeParse(txt) {
+  const a = String(txt || '').indexOf('{'), b = String(txt || '').lastIndexOf('}');
+  if (a < 0 || b < a) throw new Error('No AwareMode block found');
+  const o = JSON.parse(txt.slice(a, b + 1));
+  if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('Not an AwareMode block');
+  return o;
+}
+const CL_DAY = /^\d{4}-\d\d-\d\d$/;
+const clTime = v => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v || '').trim()); return m && +m[1] < 24 && +m[2] < 60 ? pad(+m[1]) + ':' + m[2] : undefined; };
+const clRate = v => { const n = Math.round(Number(v)); return v != null && v !== '' && n >= 1 && n <= 10 ? n : undefined; };
+const clStr = (v, n = 2000) => typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined;
+function clAppend(prev, add) { if (!add) return prev || ''; if (!prev) return add; return normName(prev).includes(normName(add)) ? prev : prev + '\n' + add; }
+// Returns { day, past, summary, apply() } so the caller can confirm before anything changes.
+function claudeMerge(state, txt, fallbackDay) {
+  const o = claudeParse(txt);
+  const day = CL_DAY.test(o.day || '') ? o.day : CL_DAY.test(fallbackDay || '') ? fallbackDay : todayKey();
+  const ops = [], n = { add: 0, update: 0, plan: 0, factor: 0, rule: 0, journal: 0, note: 0 }, extra = [];
+  const st = state.settings;
+  const dayOf = k => state.days[k] || (state.days[k] = { tasks: [], status: '', factors: {}, journal: {}, rules: {}, note: '' });
+  const taskFields = (t, x) => {
+    const set = (f, v) => { if (v !== undefined) t[f] = v; };
+    set('detail', clStr(x.detail, 300)); set('where', clStr(x.where, 80)); set('unit', clStr(x.unit, 30));
+    if (x.qty != null && x.qty !== '' && Number.isFinite(Number(x.qty))) t.qty = Number(x.qty);
+    set('when', clTime(x.from)); set('to', clTime(x.to)); set('pd', clRate(x.predicted)); set('ad', clRate(x.actual));
+    if (x.status === 'done') { t.done = true; t.half = false; } else if (x.status === 'half') { t.done = false; t.half = true; } else if (x.status === 'not_done') { t.done = false; t.half = false; }
+    const note = clStr(x.note, 1000); if (note) t.notes = clAppend(t.notes, note);
+  };
+  const upsert = (k, x, isPlan) => {
+    const what = clStr(x && x.what, 160); if (!what) return;
+    ops.push(() => {
+      const d = dayOf(k), t = d.tasks.find(y => !y.movedTo && normName(y.what) === normName(what));
+      if (t) { taskFields(t, x); n.update++; } else { const nt = newTask({ what }); taskFields(nt, x); d.tasks.push(nt); isPlan ? n.plan++ : n.add++; }
+    });
+  };
+  (Array.isArray(o.tasks) ? o.tasks : []).slice(0, 40).forEach(x => upsert(CL_DAY.test(x && x.day || '') ? x.day : day, x, false));
+  (Array.isArray(o.plan) ? o.plan : []).slice(0, 40).forEach(x => upsert(CL_DAY.test(x && x.day || '') ? x.day : addDays(day, 1), x, true));
+  for (const [key, raw] of Object.entries(o.factors && typeof o.factors === 'object' ? o.factors : {})) {
+    const f = st.factors.find(y => y.id === key || normName(y.name) === normName(key));
+    if (!f) { extra.push(`${key}: ${raw}`); continue; }
+    let v = raw;
+    if (f.type === 'yesno') v = typeof raw === 'boolean' ? raw : /^(y|yes|true|1)/i.test(String(raw));
+    else if (f.type === 'scale' || f.type === 'number') {
+      v = parseFloat(raw); if (!Number.isFinite(v)) continue;
+      if (f.type === 'scale') v = Math.min(+f.max || 5, Math.max(+f.min || 1, Math.round(v)));
+    } else v = String(raw).slice(0, 200);
+    ops.push(() => { dayOf(day).factors[f.id] = v; n.factor++; });
+  }
+  for (const [key, raw] of Object.entries(o.rules && typeof o.rules === 'object' ? o.rules : {})) {
+    const r = (state.rules || []).find(y => y.id === key || normName(y.title) === normName(key));
+    const v = raw === true || /^(y|yes|true|1|kept|followed)/i.test(String(raw));
+    if (!r) { extra.push(`Rule "${key}": ${v ? 'kept' : 'broken'}`); continue; }
+    ops.push(() => { dayOf(day).rules[r.id] = v; n.rule++; });
+  }
+  for (const [key, raw] of Object.entries(o.journal && typeof o.journal === 'object' ? o.journal : {})) {
+    const text = clStr(raw); if (!text) continue;
+    const j = /^J(\d+)$/i.exec(key);
+    const q = j ? st.journalPrompts[+j[1] - 1] : st.journalPrompts.find(y => normName(y) === normName(key));
+    if (q == null) { extra.push(`${key}: ${text}`); continue; }
+    ops.push(() => { const d = dayOf(day), prev = d.journal[q]; d.journal[q] = clAppend(prev, text); if (d.journal[q] !== (prev || '')) n.journal++; });
+  }
+  const note = [clStr(o.note, 4000), ...extra].filter(Boolean).join('\n');
+  if (note) ops.push(() => { const d = dayOf(day), prev = d.note; d.note = clAppend(prev, note); if (d.note !== (prev || '')) n.note++; });
+  const res = { day, past: day < todayKey(), summary: '' };
+  res.apply = () => {
+    ops.forEach(f => f());
+    res.summary = [n.add && `added ${n.add} task${n.add > 1 ? 's' : ''}`, n.update && `updated ${n.update} task${n.update > 1 ? 's' : ''}`, n.plan && `planned ${n.plan} for tomorrow`, n.factor && `logged ${n.factor} factor${n.factor > 1 ? 's' : ''}`, n.rule && `checked ${n.rule} rule${n.rule > 1 ? 's' : ''}`, n.journal && `wrote ${n.journal} journal answer${n.journal > 1 ? 's' : ''}`, n.note && 'added notes'].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase());
+  };
+  return res;
+}
+// What Claude needs to ask the right questions and write a block that matches your settings.
+function claudeSetup(state) {
+  const st = state.settings, t = todayKey(), tm = addDays(t, 1);
+  const tasks = k => (state.days[k]?.tasks || []).filter(x => !x.movedTo).map(x => `- ${x.what || 'Untitled'}${x.when ? ` ${x.when}${x.to ? '-' + x.to : ''}` : ''}${x.pd ? `, predicted ${x.pd}/10` : ''}${x.ad ? `, actual ${x.ad}/10` : ''}${x.done ? ', done' : x.half ? ', half done' : ''}`).join('\n') || '- (none)';
+  return [`AwareMode setup (${t})`,
+    'Factors:', ...st.factors.map(f => `- ${f.name}: ${f.type === 'scale' ? `scale ${f.min || 1}-${f.max || 5}` : f.type === 'number' ? `number${f.unit ? ' in ' + f.unit : ''}` : f.type === 'yesno' ? 'yes or no' : 'text'}`),
+    'Journal prompts:', ...st.journalPrompts.map((q, i) => `J${i + 1}: ${q}`),
+    'Rules:', ...((state.rules || []).filter(r => r.active).map(r => `- ${r.title || 'Untitled rule'}`)), ...((state.rules || []).some(r => r.active) ? [] : ['- (none)']),
+    `Today's tasks (${t}):`, tasks(t), `Tomorrow's tasks (${tm}):`, tasks(tm)].join('\n');
+}
 
 /* ---------- voice + Google Calendar (backend: worker/, a Cloudflare Worker) ---------- */
 const AW_API = localStorage.getItem('aw.api') || 'https://aware-mode.pranavr753.workers.dev';
